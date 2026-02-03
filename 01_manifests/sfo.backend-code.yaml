@@ -1,0 +1,61 @@
+apiVersion: v1
+data:
+  main.py: "from fastapi import FastAPI, HTTPException\nfrom pydantic import BaseModel\nfrom
+    typing import List\nimport os, random\nimport mysql.connector\nfrom datetime import
+    datetime\n\napp = FastAPI(title=\"SFO Backend\", version=\"1.0\")\n\nDB_HOST =
+    os.getenv(\"MYSQL_HOST\", \"mysql.sfo\")\nDB_USER = os.getenv(\"MYSQL_USER\",
+    \"root\")\nDB_PASS = os.getenv(\"MYSQL_PASSWORD\", \"\")\n\ndef get_db():\n    return
+    mysql.connector.connect(\n        host=DB_HOST, user=DB_USER, password=DB_PASS,
+    database=\"sfo\"\n    )\n\ntry:\n    conn = get_db()\n    cur = conn.cursor()\n
+    \   cur.execute(\"\"\"\n        CREATE TABLE IF NOT EXISTS rides (\n            id
+    INT AUTO_INCREMENT PRIMARY KEY,\n            pickup_lat FLOAT,\n            pickup_lng
+    FLOAT,\n            dropoff_lat FLOAT,\n            dropoff_lng FLOAT,\n            status
+    VARCHAR(50) DEFAULT 'requested',\n            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP\n
+    \       )\n    \"\"\")\n    conn.commit()\n    conn.close()\n    print(\"✅ DB
+    initialized, rides table ready\")\nexcept Exception as e:\n    print(f\"⚠️ DB
+    init failed: {e}\")\n\nclass RideRequest(BaseModel):\n    pickup_lat: float\n
+    \   pickup_lng: float\n    dropoff_lat: float\n    dropoff_lng: float\n\n@app.get(\"/\")\ndef
+    read_root():\n    return {\"service\": \"SFO Backend\", \"status\": \"running\"}\n\n@app.get(\"/healthz\")\ndef
+    health():\n    return {\"status\": \"ok\"}\n\n@app.post(\"/api/ride\")\ndef create_ride(req:
+    RideRequest):\n    try:\n        conn = get_db()\n        cur = conn.cursor()\n
+    \       cur.execute(\n            \"INSERT INTO rides (pickup_lat, pickup_lng,
+    dropoff_lat, dropoff_lng) VALUES (%s,%s,%s,%s)\",\n            (req.pickup_lat,
+    req.pickup_lng, req.dropoff_lat, req.dropoff_lng)\n        )\n        conn.commit()\n
+    \       ride_id = cur.lastrowid\n        conn.close()\n        return {\"ride_id\":
+    ride_id, \"status\": \"requested\"}\n    except Exception as e:\n        raise
+    HTTPException(500, str(e))\n\n@app.get(\"/api/rides\")\ndef list_rides(limit:
+    int = 100):\n    try:\n        conn = get_db()\n        cur = conn.cursor(dictionary=True)\n
+    \       cur.execute(\"SELECT * FROM rides ORDER BY created_at DESC LIMIT %s\",
+    (limit,))\n        rides = cur.fetchall()\n        conn.close()\n        return
+    {\"rides\": rides}\n    except Exception as e:\n        raise HTTPException(500,
+    str(e))\n\n@app.post(\"/api/massive-ride\")\ndef massive_ride(count: int = 100):\n
+    \   try:\n        conn = get_db()\n        cur = conn.cursor()\n        for _
+    in range(count):\n            lat1 = round(random.uniform(37.4, 37.6), 6)\n            lng1
+    = round(random.uniform(126.9, 127.1), 6)\n            lat2 = round(random.uniform(37.4,
+    37.6), 6)\n            lng2 = round(random.uniform(126.9, 127.1), 6)\n            cur.execute(\n
+    \               \"INSERT INTO rides (pickup_lat, pickup_lng, dropoff_lat, dropoff_lng)
+    VALUES (%s,%s,%s,%s)\",\n                (lat1, lng1, lat2, lng2)\n            )\n
+    \       conn.commit()\n        conn.close()\n        return {\"created\": count,
+    \"status\": \"massive load completed\"}\n    except Exception as e:\n        raise
+    HTTPException(500, str(e))\n\n@app.get(\"/rides\")\nasync def get_rides(limit:
+    int = 20):\n    \"\"\"최근 Ride 최대 20개 반환\"\"\"\n    conn = get_db()\n    try:\n
+    \       cursor = conn.cursor()\n        cursor.execute(\"\"\"\n            SELECT
+    id, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, status, created_at\n            FROM
+    rides\n            ORDER BY created_at DESC\n            LIMIT %s\n        \"\"\",
+    (min(limit, 20),))  # 최대 20개로 제한\n        \n        rides = []\n        for row
+    in cursor.fetchall():\n            rides.append({\n                \"id\": row[0],\n
+    \               \"pickup_lat\": float(row[1]),\n                \"pickup_lng\":
+    float(row[2]),\n                \"dropoff_lat\": float(row[3]),\n                \"dropoff_lng\":
+    float(row[4]),\n                \"status\": row[5],\n                \"created_at\":
+    row[6].isoformat() if row[6] else None\n            })\n        \n        return
+    {\"rides\": rides, \"count\": len(rides)}\n    finally:\n        conn.close()\n"
+kind: ConfigMap
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"v1","data":{"main.py":"from fastapi import FastAPI, HTTPException\nfrom pydantic import BaseModel\nfrom typing import List\nimport os, random\nimport mysql.connector\nfrom datetime import datetime\n\napp = FastAPI(title=\"SFO Backend\", version=\"1.0\")\n\nDB_HOST = os.getenv(\"MYSQL_HOST\", \"mysql.sfo\")\nDB_USER = os.getenv(\"MYSQL_USER\", \"root\")\nDB_PASS = os.getenv(\"MYSQL_PASSWORD\", \"\")\n\ndef get_db():\n    return mysql.connector.connect(\n        host=DB_HOST, user=DB_USER, password=DB_PASS, database=\"sfo\"\n    )\n\ntry:\n    conn = get_db()\n    cur = conn.cursor()\n    cur.execute(\"\"\"\n        CREATE TABLE IF NOT EXISTS rides (\n            id INT AUTO_INCREMENT PRIMARY KEY,\n            pickup_lat FLOAT,\n            pickup_lng FLOAT,\n            dropoff_lat FLOAT,\n            dropoff_lng FLOAT,\n            status VARCHAR(50) DEFAULT 'requested',\n            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP\n        )\n    \"\"\")\n    conn.commit()\n    conn.close()\n    print(\"✅ DB initialized, rides table ready\")\nexcept Exception as e:\n    print(f\"⚠️ DB init failed: {e}\")\n\nclass RideRequest(BaseModel):\n    pickup_lat: float\n    pickup_lng: float\n    dropoff_lat: float\n    dropoff_lng: float\n\n@app.get(\"/\")\ndef read_root():\n    return {\"service\": \"SFO Backend\", \"status\": \"running\"}\n\n@app.get(\"/healthz\")\ndef health():\n    return {\"status\": \"ok\"}\n\n@app.post(\"/api/ride\")\ndef create_ride(req: RideRequest):\n    try:\n        conn = get_db()\n        cur = conn.cursor()\n        cur.execute(\n            \"INSERT INTO rides (pickup_lat, pickup_lng, dropoff_lat, dropoff_lng) VALUES (%s,%s,%s,%s)\",\n            (req.pickup_lat, req.pickup_lng, req.dropoff_lat, req.dropoff_lng)\n        )\n        conn.commit()\n        ride_id = cur.lastrowid\n        conn.close()\n        return {\"ride_id\": ride_id, \"status\": \"requested\"}\n    except Exception as e:\n        raise HTTPException(500, str(e))\n\n@app.get(\"/api/rides\")\ndef list_rides(limit: int = 100):\n    try:\n        conn = get_db()\n        cur = conn.cursor(dictionary=True)\n        cur.execute(\"SELECT * FROM rides ORDER BY created_at DESC LIMIT %s\", (limit,))\n        rides = cur.fetchall()\n        conn.close()\n        return {\"rides\": rides}\n    except Exception as e:\n        raise HTTPException(500, str(e))\n\n@app.post(\"/api/massive-ride\")\ndef massive_ride(count: int = 100):\n    try:\n        conn = get_db()\n        cur = conn.cursor()\n        for _ in range(count):\n            lat1 = round(random.uniform(37.4, 37.6), 6)\n            lng1 = round(random.uniform(126.9, 127.1), 6)\n            lat2 = round(random.uniform(37.4, 37.6), 6)\n            lng2 = round(random.uniform(126.9, 127.1), 6)\n            cur.execute(\n                \"INSERT INTO rides (pickup_lat, pickup_lng, dropoff_lat, dropoff_lng) VALUES (%s,%s,%s,%s)\",\n                (lat1, lng1, lat2, lng2)\n            )\n        conn.commit()\n        conn.close()\n        return {\"created\": count, \"status\": \"massive load completed\"}\n    except Exception as e:\n        raise HTTPException(500, str(e))\n\n@app.get(\"/rides\")\nasync def get_rides(limit: int = 20):\n    \"\"\"최근 Ride 최대 20개 반환\"\"\"\n    conn = get_db()\n    try:\n        cursor = conn.cursor()\n        cursor.execute(\"\"\"\n            SELECT id, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, status, created_at\n            FROM rides\n            ORDER BY created_at DESC\n            LIMIT %s\n        \"\"\", (min(limit, 20),))  # 최대 20개로 제한\n        \n        rides = []\n        for row in cursor.fetchall():\n            rides.append({\n                \"id\": row[0],\n                \"pickup_lat\": float(row[1]),\n                \"pickup_lng\": float(row[2]),\n                \"dropoff_lat\": float(row[3]),\n                \"dropoff_lng\": float(row[4]),\n                \"status\": row[5],\n                \"created_at\": row[6].isoformat() if row[6] else None\n            })\n        \n        return {\"rides\": rides, \"count\": len(rides)}\n    finally:\n        conn.close()\n"},"kind":"ConfigMap","metadata":{"annotations":{},"creationTimestamp":null,"name":"backend-code","namespace":"sfo"}}
+  creationTimestamp: "2025-12-30T07:56:46Z"
+  name: backend-code
+  namespace: sfo
+  resourceVersion: "205354"
+  uid: 516d98d4-f6df-48bf-a6db-c5f252126446

@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="cache-control" content="no-store">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SFO Admin v4</title>
+<style>
+:root{--bg:#0b0f14;--card:#111826;--bd:#243041;--txt:#e6edf3;--mut:#9fb2c8;--pri:#7dd3fc;--bad:#ff4d4f;--warn:#f59e0b;--ok:#10b981}
+*{box-sizing:border-box;margin:0;padding:0}
+body{margin:16px;font-family:system-ui,sans-serif;background:var(--bg);color:var(--txt);line-height:1.5}
+a{color:var(--pri);text-decoration:none}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+.badge{padding:6px 12px;border:1px solid var(--bd);border-radius:20px;color:var(--mut);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:16px;margin-bottom:16px}
+.big{font-size:32px;font-weight:700;margin:8px 0}
+.mut{color:var(--mut);font-size:12px;text-transform:uppercase}
+.small-info{font-size:11px;color:var(--mut);margin-top:6px;line-height:1.6}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{border-bottom:1px solid var(--bd);padding:8px 6px;text-align:left}
+th{color:var(--mut);font-weight:600}
+.scroll-box{max-height:300px;overflow-y:auto}
+.error{background:var(--bad);color:#fff;padding:12px;border-radius:6px;margin-bottom:16px;display:none}
+h1{font-size:22px;font-weight:700;margin:0}
+</style>
+</head>
+<body>
+<div class="top">
+<div><h1>🚀 SFO Admin v4</h1><div class="mut"><a href="/user">User UI</a></div></div>
+<div class="badge" id="stamp">Loading...</div>
+</div>
+<div class="error" id="err">Error</div>
+
+<div class="grid">
+<div class="card"><div class="mut">Cluster CPU</div><div class="big" style="color:var(--pri)" id="cpu">-</div></div>
+<div class="card"><div class="mut">Cluster RAM</div><div class="big" style="color:var(--warn)" id="mem">-</div></div>
+<div class="card"><div class="mut">Total Pods</div><div class="big" style="color:var(--ok)" id="pods">-</div></div>
+<div class="card"><div class="mut">Nodes</div><div class="big" id="nodes">-</div></div>
+</div>
+
+<div class="card">
+<div class="mut">🗄️ Database Status (4-Box)</div>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:12px">
+<div style="background:#1a2332;border:2px solid var(--pri);border-radius:8px;padding:12px">
+<div class="mut">⭐ Active Primary</div>
+<div class="big" id="dbActive" style="font-size:22px">-</div>
+<div class="small-info">
+<div id="dbActivePrimary">Primary: -</div>
+<div id="dbActivePodIP">Pod IP: -</div>
+<div id="dbActivePodNode">Node: -</div>
+<div id="dbActiveReplicaHost">Replica: -</div>
+</div>
+</div>
+<div style="background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:12px">
+<div class="mut">K8S MySQL</div><div class="big" id="dbK8s" style="font-size:22px">-</div>
+</div>
+<div style="background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:12px">
+<div class="mut">Replica VM</div><div class="big" id="dbRep" style="font-size:22px">-</div>
+</div>
+<div style="background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:12px">
+<div class="mut">NodePort</div><div class="big" id="dbPort" style="font-size:22px">-</div>
+</div>
+</div>
+</div>
+
+<div class="card">
+<div class="mut">🔥 Pods (Top 20)</div>
+<div class="scroll-box">
+<table><thead><tr>
+  <th>NS</th>
+  <th>Name</th>
+  <th>Phase</th>
+  <th>CPU</th>
+  <th>CPU Req</th>
+  <th>CPU %</th>
+  <th>Mem</th>
+  <th>Mem Req</th>
+  <th>Mem %</th>
+</tr></thead>
+<tbody id="podsTable"><tr><td colspan="9" style="text-align:center;padding:20px">Loading...</td></tr></tbody>
+</table>
+
+</div>
+</div>
+
+<div class="card">
+<div class="mut">🚖 Recent Rides (20)</div>
+<div class="scroll-box">
+<table><thead><tr><th>ID</th><th>Pickup</th><th>Dropoff</th><th>Status</th><th>Time</th></tr></thead>
+<tbody id="rides"><tr><td colspan="5" style="text-align:center;padding:20px">Loading...</td></tr></tbody>
+</table>
+</div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const BASE="/admin/api/";
+function showError(msg){$("err").textContent=msg;$("err").style.display="block"}
+function hideError(){$("err").style.display="none"}
+async function loadData(){
+try{
+$("stamp").textContent=new Date().toLocaleTimeString();
+const [n,p,d]=await Promise.all([
+fetch(BASE+"topnodes",{cache:"no-store"}).then(r=>r.json()),
+fetch(BASE+"pods?limit=100",{cache:"no-store"}).then(r=>r.json()),
+fetch(BASE+"dbstatus",{cache:"no-store"}).then(r=>r.json())
+]);
+hideError();
+$("cpu").textContent=(n.cluster?.cpu_percent||0).toFixed(1)+"%";
+$("mem").textContent=(n.cluster?.mem_percent||0).toFixed(1)+"%";
+$("nodes").textContent=n.nodes.length;
+const pods = p.items || [];
+$("pods").textContent = pods.filter(x => x.phase === "Running").length;
+$("podsTable").innerHTML = pods.slice(0,20).map(x =>
+`<tr>
+  <td>${x.ns}</td>
+  <td style="max-width:180px;overflow:hidden">${x.name}</td>
+  <td>${x.phase}</td>
+  <td>${x.cpu || "-"}</td>
+  <td>${x.cpuReq || "-"}</td>
+  <td>${x.cpuPctReq ? (x.cpuPctReq.toFixed ? x.cpuPctReq.toFixed(1) : x.cpuPctReq) + "%" : "-"}</td>
+  <td>${x.mem || "-"}</td>
+  <td>${x.memReq || "-"}</td>
+  <td>${x.memPctReq ? (x.memPctReq.toFixed ? x.memPctReq.toFixed(1) : x.memPctReq) + "%" : "-"}</td>
+</tr>`
+).join("") || '<tr><td colspan="9" style="text-align:center">No pods</td></tr>';
+
+const primaryGuess=d.primary_guess||"UNKNOWN";
+$("dbActive").textContent=primaryGuess;
+$("dbActive").style.color=primaryGuess==="UNKNOWN"?"var(--mut)":"var(--ok)";
+$("dbActivePrimary").textContent="Primary: "+primaryGuess;
+const mysqlPod=pods.find(x=>x.name.startsWith("mysql-"));
+if(mysqlPod){
+$("dbActivePodIP").textContent="Pod IP: "+(mysqlPod.pod_ip||"-");
+$("dbActivePodNode").textContent="Node: "+(mysqlPod.node||"-");
+}else{
+$("dbActivePodIP").textContent="Pod IP: -";
+$("dbActivePodNode").textContent="Node: -";
+}
+if(d.replica?.host&&d.replica?.port){
+$("dbActiveReplicaHost").textContent="Replica: "+d.replica.host+":"+d.replica.port;
+}else{
+$("dbActiveReplicaHost").textContent="Replica: -";
+}
+$("dbK8s").textContent=d.k8s?.mysql_pod_running?"UP":"DOWN";
+$("dbK8s").style.color=d.k8s?.mysql_pod_running?"var(--ok)":"var(--bad)";
+$("dbRep").textContent=d.replica?.tcp_up?"UP":"DOWN";
+$("dbRep").style.color=d.replica?.tcp_up?"var(--ok)":"var(--bad)";
+$("dbPort").textContent=d.k8s?.mysql_node_port||"-";
+}catch(e){showError("API Error: "+e.message)}
+}
+async function loadRides(){
+try{
+const r=await fetch("/api/rides?limit=20",{cache:"no-store"});
+const d=await r.json();
+$("rides").innerHTML=(d.rides||[]).map(x=>
+`<tr><td>${x.id}</td><td>${x.pickup_lat.toFixed(3)},${x.pickup_lng.toFixed(3)}</td><td>${x.dropoff_lat.toFixed(3)},${x.dropoff_lng.toFixed(3)}</td><td>${x.status}</td><td style="font-size:11px">${new Date(x.created_at).toLocaleString()}</td></tr>`
+).join("")||'<tr><td colspan="5" style="text-align:center">No rides</td></tr>';
+}catch(e){console.error(e)}
+}
+loadData();loadRides();setInterval(loadData,2000);setInterval(loadRides,3000);
+</script>
+
+
+<style>
+/* 발표용: 헷갈리는 정보는 아예 숨김 */
+#dbActivePodIP, #dbActivePodNode { display: none !important; }
+</style>
+<script>
+(function(){
+  function hide(){
+    var port = document.getElementById('dbPort');
+    // NodePort 카드 전체 숨김(부모 div)
+    if (port && port.parentElement) port.parentElement.style.display = 'none';
+  }
+  window.addEventListener('load', hide);
+})();
+</script>
+
+</body>
+</html>

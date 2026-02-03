@@ -1,0 +1,159 @@
+apiVersion: v1
+data:
+  main.py: "from fastapi import FastAPI\nfrom kubernetes import client, config\nfrom
+    typing import List, Dict\nimport os\nimport socket\nfrom datetime import datetime\n\napp
+    = FastAPI(title=\"ops-api\", version=\"0.4\")\nREPLICA_HOST = os.getenv(\"REPLICA_HOST\",
+    \"192.168.227.135\")\nREPLICA_PORT = int(os.getenv(\"REPLICA_PORT\", \"3306\"))\n\ndef
+    tcp_check(host: str, port: int, timeout: float = 1.0) -> bool:\n    try:\n        with
+    socket.create_connection((host, port), timeout=timeout):\n            return True\n
+    \   except Exception:\n        return False\n\n@app.get(\"/api/admin/db/status\")\ndef
+    db_status():\n    out = {\n        \"stamp\": datetime.utcnow().isoformat() +
+    \"Z\",\n        \"k8s\": {\n            \"mysql_pod_running\": False,\n            \"mysql_pod_name\":
+    None,\n            \"mysql_service_type\": None,\n            \"mysql_node_port\":
+    None,\n        },\n        \"replica\": {\n            \"host\": REPLICA_HOST,\n
+    \           \"port\": REPLICA_PORT,\n            \"tcp_up\": False,\n        },\n
+    \   }\n\n    # 1) K8s mysql pod 상태\n    try:\n        pods = v1.list_namespaced_pod(namespace=\"sfo\",
+    label_selector=\"app=mysql-replica\").items\n        for p in pods:\n            if
+    (p.status and p.status.phase == \"Running\"):\n                out[\"k8s\"][\"mysql_pod_running\"]
+    = True\n                out[\"k8s\"][\"mysql_pod_name\"] = p.metadata.name\n                break\n
+    \   except Exception as e:\n        out[\"k8s\"][\"error\"] = str(e)\n\n    #
+    2) K8s mysql service 타입/NodePort\n    try:\n        svc = v1.read_namespaced_service(name=\"mysql\",
+    namespace=\"sfo\")\n        out[\"k8s\"][\"mysql_service_type\"] = svc.spec.type\n
+    \       if svc.spec.type == \"NodePort\":\n            for p in svc.spec.ports
+    or []:\n                if p.port == 3306:\n                    out[\"k8s\"][\"mysql_node_port\"]
+    = p.node_port\n    except Exception as e:\n        out[\"k8s\"][\"svc_error\"]
+    = str(e)\n\n    # 3) Replica TCP up/down\n    out[\"replica\"][\"tcp_up\"] = tcp_check(REPLICA_HOST,
+    REPLICA_PORT, timeout=1.0)\n\n    # 4) Primary 표시 룰 (현재 구조 기준)\n    vm_alive =
+    out[\"replica\"][\"tcp_up\"]\n    k8s_alive = out[\"k8s\"][\"mysql_pod_running\"]\n\n
+    \   if k8s_alive and vm_alive:\n        out[\"primary_guess\"] = \"VM\"\n    elif
+    k8s_alive and not vm_alive:\n        out[\"primary_guess\"] = \"K8S MYSQL\"\n
+    \   elif vm_alive and not k8s_alive:\n        out[\"primary_guess\"] = \"VM\"\n
+    \   else:\n        out[\"primary_guess\"] = \"UNKNOWN\"\n\n    return out\n\n\n\ndef
+    cpu_to_m(cpu: str) -> int:\n    if not cpu:\n        return 0\n    cpu = str(cpu)\n
+    \   if cpu.endswith(\"m\"):\n        return int(float(cpu[:-1]))\n    return int(float(cpu)
+    * 1000)\n\n\ndef get_pod_mem_request_mi(pod):\n    \"\"\"Pod의 memory request를
+    Mi 단위로 반환\"\"\"\n    total = 0\n    for c in pod.spec.containers or []:\n        if
+    c.resources and c.resources.requests and \"memory\" in c.resources.requests:\n
+    \           mem_str = c.resources.requests[\"memory\"]\n            if mem_str.endswith(\"Ki\"):\n
+    \               total += int(mem_str[:-2]) / 1024\n            elif mem_str.endswith(\"Mi\"):\n
+    \               total += int(mem_str[:-2])\n            elif mem_str.endswith(\"Gi\"):\n
+    \               total += int(mem_str[:-2]) * 1024\n            else:\n                total
+    += int(mem_str) / 1024 / 1024\n    return int(total) if total > 0 else None\n\ndef
+    get_pod_cpu_request_m(pod) -> int:\n    total = 0\n    for c in pod.spec.containers
+    or []:\n        req = None\n        if c.resources and c.resources.requests:\n
+    \           req = c.resources.requests.get(\"cpu\")\n        total += cpu_to_m(req)
+    if req else 0\n    return total\n\ntry:\n    config.load_incluster_config()\nexcept:\n
+    \   config.load_kube_config()\n\nv1 = client.CoreV1Api()\nmetrics_api = client.CustomObjectsApi()\n\n@app.get(\"/healthz\")\ndef
+    healthz():\n    return {\"status\": \"ok\"}\n\n@app.get(\"/api/admin/top/nodes\")\ndef
+    top_nodes():\n    try:\n        nodes_metrics = metrics_api.list_cluster_custom_object(\n
+    \           group=\"metrics.k8s.io\", version=\"v1beta1\", plural=\"nodes\"\n
+    \       )\n        nodes_info = v1.list_node().items\n\n        total_cpu_usage
+    = 0\n        total_cpu_capacity = 0\n        total_mem_usage = 0\n        total_mem_capacity
+    = 0\n        node_list = []\n\n        for nm in nodes_metrics.get(\"items\",
+    []):\n            name = nm[\"metadata\"][\"name\"]\n            cpu_str = nm[\"usage\"][\"cpu\"]\n
+    \           mem_str = nm[\"usage\"][\"memory\"]\n\n            if cpu_str.endswith(\"n\"):\n
+    \               cpu_nano = int(cpu_str[:-1])\n            elif cpu_str.endswith(\"m\"):\n
+    \               cpu_nano = int(cpu_str[:-1]) * 1_000_000\n            else:\n
+    \               cpu_nano = int(cpu_str) * 1_000_000_000\n\n            if mem_str.endswith(\"Ki\"):\n
+    \               mem_ki = int(mem_str[:-2])\n            elif mem_str.endswith(\"Mi\"):\n
+    \               mem_ki = int(mem_str[:-2]) * 1024\n            elif mem_str.endswith(\"Gi\"):\n
+    \               mem_ki = int(mem_str[:-2]) * 1024 * 1024\n            else:\n
+    \               mem_ki = int(mem_str)\n\n            node_info_obj = next((n for
+    n in nodes_info if n.metadata.name == name), None)\n            if not node_info_obj:\n
+    \               continue\n\n            cpu_cap_str = node_info_obj.status.capacity.get(\"cpu\",
+    \"1\")\n            mem_cap_str = node_info_obj.status.capacity.get(\"memory\",
+    \"1Ki\")\n            cpu_cap = int(cpu_cap_str) * 1_000_000_000\n\n            if
+    mem_cap_str.endswith(\"Ki\"):\n                mem_cap = int(mem_cap_str[:-2])\n
+    \           elif mem_cap_str.endswith(\"Mi\"):\n                mem_cap = int(mem_cap_str[:-2])
+    * 1024\n            elif mem_cap_str.endswith(\"Gi\"):\n                mem_cap
+    = int(mem_cap_str[:-2]) * 1024 * 1024\n            else:\n                mem_cap
+    = int(mem_cap_str)\n\n            total_cpu_usage += cpu_nano\n            total_cpu_capacity
+    += cpu_cap\n            total_mem_usage += mem_ki\n            total_mem_capacity
+    += mem_cap\n\n            cpu_pct = (cpu_nano / cpu_cap) * 100 if cpu_cap > 0
+    else 0\n            mem_pct = (mem_ki / mem_cap) * 100 if mem_cap > 0 else 0\n\n
+    \           node_list.append({\n                \"name\": name,\n                \"cpu\":
+    f\"{cpu_pct:.1f}%\",\n                \"memory\": f\"{mem_pct:.1f}%\"\n            })\n\n
+    \       cluster_cpu = (total_cpu_usage / total_cpu_capacity) * 100 if total_cpu_capacity
+    > 0 else 0\n        cluster_mem = (total_mem_usage / total_mem_capacity) * 100
+    if total_mem_capacity > 0 else 0\n\n        return {\n            \"cluster\":
+    {\"cpu_percent\": round(cluster_cpu, 1), \"mem_percent\": round(cluster_mem, 1)},\n
+    \           \"nodes\": node_list\n        }\n    except Exception as e:\n        return
+    {\"error\": str(e), \"cluster\": {\"cpu_percent\": 0, \"mem_percent\": 0}, \"nodes\":
+    []}\n\n@app.get(\"/api/admin/pods\")\ndef list_pods(limit: int = 100):\n    try:\n
+    \       pods = v1.list_pod_for_all_namespaces(limit=limit).items\n\n        try:\n
+    \           pod_metrics = metrics_api.list_cluster_custom_object(\n                group=\"metrics.k8s.io\",
+    version=\"v1beta1\", plural=\"pods\"\n            )\n            metricsmap =
+    {}\n            for pm in pod_metrics.get(\"items\", []):\n                ns
+    = pm[\"metadata\"][\"namespace\"]\n                name = pm[\"metadata\"][\"name\"]\n
+    \               key = f\"{ns}/{name}\"\n\n                total_cpu_nano = 0\n
+    \               total_mem_ki = 0\n\n                for container in pm.get(\"containers\",
+    []):\n                    cpu_str = container[\"usage\"][\"cpu\"]\n                    mem_str
+    = container[\"usage\"][\"memory\"]\n\n                    if cpu_str.endswith(\"n\"):\n
+    \                       total_cpu_nano += int(cpu_str[:-1])\n                    elif
+    cpu_str.endswith(\"m\"):\n                        total_cpu_nano += int(cpu_str[:-1])
+    * 1_000_000\n                    else:\n                        total_cpu_nano
+    += int(cpu_str) * 1_000_000_000\n\n                    if mem_str.endswith(\"Ki\"):\n
+    \                       total_mem_ki += int(mem_str[:-2])\n                    elif
+    mem_str.endswith(\"Mi\"):\n                        total_mem_ki += int(mem_str[:-2])
+    * 1024\n                    elif mem_str.endswith(\"Gi\"):\n                        total_mem_ki
+    += int(mem_str[:-2]) * 1024 * 1024\n                    else:\n                        total_mem_ki
+    += int(mem_str)\n\n                cpu_mcore = total_cpu_nano // 1_000_000\n                mem_mib
+    = total_mem_ki // 1024\n\n                metricsmap[key] = {\n                    \"cpu\":
+    f\"{cpu_mcore:.0f}m\",\n                    \"mem\": f\"{mem_mib:.0f}Mi\"\n                }\n
+    \       except:\n            metricsmap = {}\n\n        items = []\n        for
+    p in pods:\n            if p.metadata.namespace not in [\"demo\", \"sfo\", \"ops\"]:\n
+    \               continue\n\n            key = f\"{p.metadata.namespace}/{p.metadata.name}\"\n
+    \           metrics = metricsmap.get(key, {\"cpu\": \"-\", \"mem\": \"-\"})\n
+    \           cpu_req_m = get_pod_cpu_request_m(p)\n            \n            cpu_pct_req
+    = 0\n            if cpu_req_m and str(metrics.get(\"cpu\",\"-\")).endswith(\"m\"):\n
+    \               cpu_used_m = int(str(metrics.get(\"cpu\",\"0m\")).replace(\"m\",\"\"))\n
+    \               cpu_pct_req = round((cpu_used_m / cpu_req_m) * 100, 1) if cpu_req_m
+    > 0 else 0\n\n            mem_req_mi = get_pod_mem_request_mi(p)\n            \n
+    \           mem_pct_req = 0\n            if mem_req_mi and str(metrics.get(\"mem\",
+    \"-\")).endswith(\"Mi\"):\n                mem_used_mi = int(str(metrics.get(\"mem\",
+    \"0Mi\")).replace(\"Mi\", \"\"))\n                mem_pct_req = round((mem_used_mi
+    / mem_req_mi) * 100, 1) if mem_req_mi > 0 else 0\n\n            items.append({\n
+    \               \"ns\": p.metadata.namespace,\n                \"name\": p.metadata.name,\n
+    \               \"phase\": p.status.phase,\n                \"node\": p.spec.node_name
+    or \"\",\n                \"pod_ip\": p.status.pod_ip or \"\",\n                \"restarts\":
+    sum(c.restart_count for c in p.status.container_statuses or []),\n                \"cpu\":
+    metrics[\"cpu\"],\n                \"cpuReq\": f\"{cpu_req_m}m\" if cpu_req_m
+    else \"-\",\n                \"cpuPctReq\": cpu_pct_req,\n                \"mem\":
+    metrics[\"mem\"],\n                \"memReq\": f\"{mem_req_mi}Mi\" if mem_req_mi
+    else \"-\",\n                \"memPctReq\": mem_pct_req\n            })\n\n        return
+    {\"items\": items}\n    except Exception as e:\n        return {\"items\": [],
+    \"error\": str(e)}\n\n@app.get(\"/api/admin/warnings\")\ndef warnings(limit: int
+    = 15):\n    try:\n        events = v1.list_event_for_all_namespaces(limit=200).items\n
+    \       warnings = []\n        for e in events:\n            if e.type == \"Warning\":\n
+    \               warnings.append({\n                    \"ns\": e.metadata.namespace
+    or \"\",\n                    \"reason\": e.reason or \"\",\n                    \"obj\":
+    f\"{e.involved_object.kind}/{e.involved_object.name}\",\n                    \"msg\":
+    e.message or \"\",\n                    \"last\": e.last_timestamp.isoformat()
+    if e.last_timestamp else \"\"\n                })\n        return {\"items\":
+    warnings[:limit]}\n    except Exception as e:\n        return {\"items\": [],
+    \"error\": str(e)}\n\nimport time, threading\nburning_ops = False\n\ndef burner_ops():\n
+    \   global burning_ops\n    while True:\n        if burning_ops:\n            t
+    = time.time() + 0.1\n            while time.time() < t:\n                pass\n
+    \       else:\n            time.sleep(0.05)\n\nthreading.Thread(target=burner_ops,
+    daemon=True).start()\n\n@app.get(\"/burn/start\")\ndef burn_start():\n    global
+    burning_ops\n    burning_ops = True\n    return {\"burn\": \"on\"}\n\n@app.get(\"/burn/stop\")\ndef
+    burn_stop():\n    global burning_ops\n    burning_ops = False\n    return {\"burn\":
+    \"off\"}\n\n@app.get(\"/burn/broadcast\")\ndef burn_broadcast(action: str = \"start\"):\n
+    \   import urllib.request\n    pods = v1.list_namespaced_pod(namespace=\"ops\",
+    label_selector=\"app=ops-api\")\n    results = []\n    for p in pods.items:\n
+    \       if p.status.phase == \"Running\" and p.status.pod_ip:\n            url
+    = f\"http://{p.status.pod_ip}:8000/burn/{action}\"\n            try:\n                resp
+    = urllib.request.urlopen(url, timeout=2).read()\n                results.append({\"pod\":
+    p.metadata.name, \"ok\": True})\n            except Exception as e:\n                results.append({\"pod\":
+    p.metadata.name, \"error\": str(e)})\n    return {\"broadcast\": action, \"count\":
+    len(results), \"results\": results}\n"
+kind: ConfigMap
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"v1","data":{"main.py":"from fastapi import FastAPI\nfrom kubernetes import client, config\nfrom typing import List, Dict\nimport os\nimport socket\nfrom datetime import datetime\n\napp = FastAPI(title=\"ops-api\", version=\"0.4\")\nREPLICA_HOST = os.getenv(\"REPLICA_HOST\", \"192.168.227.135\")\nREPLICA_PORT = int(os.getenv(\"REPLICA_PORT\", \"3306\"))\n\ndef tcp_check(host: str, port: int, timeout: float = 1.0) -\u003e bool:\n    try:\n        with socket.create_connection((host, port), timeout=timeout):\n            return True\n    except Exception:\n        return False\n\n@app.get(\"/api/admin/db/status\")\ndef db_status():\n    out = {\n        \"stamp\": datetime.utcnow().isoformat() + \"Z\",\n        \"k8s\": {\n            \"mysql_pod_running\": False,\n            \"mysql_pod_name\": None,\n            \"mysql_service_type\": None,\n            \"mysql_node_port\": None,\n        },\n        \"replica\": {\n            \"host\": REPLICA_HOST,\n            \"port\": REPLICA_PORT,\n            \"tcp_up\": False,\n        },\n    }\n\n    # 1) K8s mysql pod 상태\n    try:\n        pods = v1.list_namespaced_pod(namespace=\"sfo\", label_selector=\"app=mysql-replica\").items\n        for p in pods:\n            if (p.status and p.status.phase == \"Running\"):\n                out[\"k8s\"][\"mysql_pod_running\"] = True\n                out[\"k8s\"][\"mysql_pod_name\"] = p.metadata.name\n                break\n    except Exception as e:\n        out[\"k8s\"][\"error\"] = str(e)\n\n    # 2) K8s mysql service 타입/NodePort\n    try:\n        svc = v1.read_namespaced_service(name=\"mysql\", namespace=\"sfo\")\n        out[\"k8s\"][\"mysql_service_type\"] = svc.spec.type\n        if svc.spec.type == \"NodePort\":\n            for p in svc.spec.ports or []:\n                if p.port == 3306:\n                    out[\"k8s\"][\"mysql_node_port\"] = p.node_port\n    except Exception as e:\n        out[\"k8s\"][\"svc_error\"] = str(e)\n\n    # 3) Replica TCP up/down\n    out[\"replica\"][\"tcp_up\"] = tcp_check(REPLICA_HOST, REPLICA_PORT, timeout=1.0)\n\n    # 4) Primary 표시 룰 (현재 구조 기준)\n    vm_alive = out[\"replica\"][\"tcp_up\"]\n    k8s_alive = out[\"k8s\"][\"mysql_pod_running\"]\n\n    if k8s_alive and vm_alive:\n        out[\"primary_guess\"] = \"VM\"\n    elif k8s_alive and not vm_alive:\n        out[\"primary_guess\"] = \"K8S MYSQL\"\n    elif vm_alive and not k8s_alive:\n        out[\"primary_guess\"] = \"VM\"\n    else:\n        out[\"primary_guess\"] = \"UNKNOWN\"\n\n    return out\n\n\n\ndef cpu_to_m(cpu: str) -\u003e int:\n    if not cpu:\n        return 0\n    cpu = str(cpu)\n    if cpu.endswith(\"m\"):\n        return int(float(cpu[:-1]))\n    return int(float(cpu) * 1000)\n\n\ndef get_pod_mem_request_mi(pod):\n    \"\"\"Pod의 memory request를 Mi 단위로 반환\"\"\"\n    total = 0\n    for c in pod.spec.containers or []:\n        if c.resources and c.resources.requests and \"memory\" in c.resources.requests:\n            mem_str = c.resources.requests[\"memory\"]\n            if mem_str.endswith(\"Ki\"):\n                total += int(mem_str[:-2]) / 1024\n            elif mem_str.endswith(\"Mi\"):\n                total += int(mem_str[:-2])\n            elif mem_str.endswith(\"Gi\"):\n                total += int(mem_str[:-2]) * 1024\n            else:\n                total += int(mem_str) / 1024 / 1024\n    return int(total) if total \u003e 0 else None\n\ndef get_pod_cpu_request_m(pod) -\u003e int:\n    total = 0\n    for c in pod.spec.containers or []:\n        req = None\n        if c.resources and c.resources.requests:\n            req = c.resources.requests.get(\"cpu\")\n        total += cpu_to_m(req) if req else 0\n    return total\n\ntry:\n    config.load_incluster_config()\nexcept:\n    config.load_kube_config()\n\nv1 = client.CoreV1Api()\nmetrics_api = client.CustomObjectsApi()\n\n@app.get(\"/healthz\")\ndef healthz():\n    return {\"status\": \"ok\"}\n\n@app.get(\"/api/admin/top/nodes\")\ndef top_nodes():\n    try:\n        nodes_metrics = metrics_api.list_cluster_custom_object(\n            group=\"metrics.k8s.io\", version=\"v1beta1\", plural=\"nodes\"\n        )\n        nodes_info = v1.list_node().items\n\n        total_cpu_usage = 0\n        total_cpu_capacity = 0\n        total_mem_usage = 0\n        total_mem_capacity = 0\n        node_list = []\n\n        for nm in nodes_metrics.get(\"items\", []):\n            name = nm[\"metadata\"][\"name\"]\n            cpu_str = nm[\"usage\"][\"cpu\"]\n            mem_str = nm[\"usage\"][\"memory\"]\n\n            if cpu_str.endswith(\"n\"):\n                cpu_nano = int(cpu_str[:-1])\n            elif cpu_str.endswith(\"m\"):\n                cpu_nano = int(cpu_str[:-1]) * 1_000_000\n            else:\n                cpu_nano = int(cpu_str) * 1_000_000_000\n\n            if mem_str.endswith(\"Ki\"):\n                mem_ki = int(mem_str[:-2])\n            elif mem_str.endswith(\"Mi\"):\n                mem_ki = int(mem_str[:-2]) * 1024\n            elif mem_str.endswith(\"Gi\"):\n                mem_ki = int(mem_str[:-2]) * 1024 * 1024\n            else:\n                mem_ki = int(mem_str)\n\n            node_info_obj = next((n for n in nodes_info if n.metadata.name == name), None)\n            if not node_info_obj:\n                continue\n\n            cpu_cap_str = node_info_obj.status.capacity.get(\"cpu\", \"1\")\n            mem_cap_str = node_info_obj.status.capacity.get(\"memory\", \"1Ki\")\n            cpu_cap = int(cpu_cap_str) * 1_000_000_000\n\n            if mem_cap_str.endswith(\"Ki\"):\n                mem_cap = int(mem_cap_str[:-2])\n            elif mem_cap_str.endswith(\"Mi\"):\n                mem_cap = int(mem_cap_str[:-2]) * 1024\n            elif mem_cap_str.endswith(\"Gi\"):\n                mem_cap = int(mem_cap_str[:-2]) * 1024 * 1024\n            else:\n                mem_cap = int(mem_cap_str)\n\n            total_cpu_usage += cpu_nano\n            total_cpu_capacity += cpu_cap\n            total_mem_usage += mem_ki\n            total_mem_capacity += mem_cap\n\n            cpu_pct = (cpu_nano / cpu_cap) * 100 if cpu_cap \u003e 0 else 0\n            mem_pct = (mem_ki / mem_cap) * 100 if mem_cap \u003e 0 else 0\n\n            node_list.append({\n                \"name\": name,\n                \"cpu\": f\"{cpu_pct:.1f}%\",\n                \"memory\": f\"{mem_pct:.1f}%\"\n            })\n\n        cluster_cpu = (total_cpu_usage / total_cpu_capacity) * 100 if total_cpu_capacity \u003e 0 else 0\n        cluster_mem = (total_mem_usage / total_mem_capacity) * 100 if total_mem_capacity \u003e 0 else 0\n\n        return {\n            \"cluster\": {\"cpu_percent\": round(cluster_cpu, 1), \"mem_percent\": round(cluster_mem, 1)},\n            \"nodes\": node_list\n        }\n    except Exception as e:\n        return {\"error\": str(e), \"cluster\": {\"cpu_percent\": 0, \"mem_percent\": 0}, \"nodes\": []}\n\n@app.get(\"/api/admin/pods\")\ndef list_pods(limit: int = 100):\n    try:\n        pods = v1.list_pod_for_all_namespaces(limit=limit).items\n\n        try:\n            pod_metrics = metrics_api.list_cluster_custom_object(\n                group=\"metrics.k8s.io\", version=\"v1beta1\", plural=\"pods\"\n            )\n            metricsmap = {}\n            for pm in pod_metrics.get(\"items\", []):\n                ns = pm[\"metadata\"][\"namespace\"]\n                name = pm[\"metadata\"][\"name\"]\n                key = f\"{ns}/{name}\"\n\n                total_cpu_nano = 0\n                total_mem_ki = 0\n\n                for container in pm.get(\"containers\", []):\n                    cpu_str = container[\"usage\"][\"cpu\"]\n                    mem_str = container[\"usage\"][\"memory\"]\n\n                    if cpu_str.endswith(\"n\"):\n                        total_cpu_nano += int(cpu_str[:-1])\n                    elif cpu_str.endswith(\"m\"):\n                        total_cpu_nano += int(cpu_str[:-1]) * 1_000_000\n                    else:\n                        total_cpu_nano += int(cpu_str) * 1_000_000_000\n\n                    if mem_str.endswith(\"Ki\"):\n                        total_mem_ki += int(mem_str[:-2])\n                    elif mem_str.endswith(\"Mi\"):\n                        total_mem_ki += int(mem_str[:-2]) * 1024\n                    elif mem_str.endswith(\"Gi\"):\n                        total_mem_ki += int(mem_str[:-2]) * 1024 * 1024\n                    else:\n                        total_mem_ki += int(mem_str)\n\n                cpu_mcore = total_cpu_nano // 1_000_000\n                mem_mib = total_mem_ki // 1024\n\n                metricsmap[key] = {\n                    \"cpu\": f\"{cpu_mcore:.0f}m\",\n                    \"mem\": f\"{mem_mib:.0f}Mi\"\n                }\n        except:\n            metricsmap = {}\n\n        items = []\n        for p in pods:\n            if p.metadata.namespace not in [\"demo\", \"sfo\", \"ops\"]:\n                continue\n\n            key = f\"{p.metadata.namespace}/{p.metadata.name}\"\n            metrics = metricsmap.get(key, {\"cpu\": \"-\", \"mem\": \"-\"})\n            cpu_req_m = get_pod_cpu_request_m(p)\n            \n            cpu_pct_req = 0\n            if cpu_req_m and str(metrics.get(\"cpu\",\"-\")).endswith(\"m\"):\n                cpu_used_m = int(str(metrics.get(\"cpu\",\"0m\")).replace(\"m\",\"\"))\n                cpu_pct_req = round((cpu_used_m / cpu_req_m) * 100, 1) if cpu_req_m \u003e 0 else 0\n\n            mem_req_mi = get_pod_mem_request_mi(p)\n            \n            mem_pct_req = 0\n            if mem_req_mi and str(metrics.get(\"mem\", \"-\")).endswith(\"Mi\"):\n                mem_used_mi = int(str(metrics.get(\"mem\", \"0Mi\")).replace(\"Mi\", \"\"))\n                mem_pct_req = round((mem_used_mi / mem_req_mi) * 100, 1) if mem_req_mi \u003e 0 else 0\n\n            items.append({\n                \"ns\": p.metadata.namespace,\n                \"name\": p.metadata.name,\n                \"phase\": p.status.phase,\n                \"node\": p.spec.node_name or \"\",\n                \"pod_ip\": p.status.pod_ip or \"\",\n                \"restarts\": sum(c.restart_count for c in p.status.container_statuses or []),\n                \"cpu\": metrics[\"cpu\"],\n                \"cpuReq\": f\"{cpu_req_m}m\" if cpu_req_m else \"-\",\n                \"cpuPctReq\": cpu_pct_req,\n                \"mem\": metrics[\"mem\"],\n                \"memReq\": f\"{mem_req_mi}Mi\" if mem_req_mi else \"-\",\n                \"memPctReq\": mem_pct_req\n            })\n\n        return {\"items\": items}\n    except Exception as e:\n        return {\"items\": [], \"error\": str(e)}\n\n@app.get(\"/api/admin/warnings\")\ndef warnings(limit: int = 15):\n    try:\n        events = v1.list_event_for_all_namespaces(limit=200).items\n        warnings = []\n        for e in events:\n            if e.type == \"Warning\":\n                warnings.append({\n                    \"ns\": e.metadata.namespace or \"\",\n                    \"reason\": e.reason or \"\",\n                    \"obj\": f\"{e.involved_object.kind}/{e.involved_object.name}\",\n                    \"msg\": e.message or \"\",\n                    \"last\": e.last_timestamp.isoformat() if e.last_timestamp else \"\"\n                })\n        return {\"items\": warnings[:limit]}\n    except Exception as e:\n        return {\"items\": [], \"error\": str(e)}\n\nimport time, threading\nburning_ops = False\n\ndef burner_ops():\n    global burning_ops\n    while True:\n        if burning_ops:\n            t = time.time() + 0.1\n            while time.time() \u003c t:\n                pass\n        else:\n            time.sleep(0.05)\n\nthreading.Thread(target=burner_ops, daemon=True).start()\n\n@app.get(\"/burn/start\")\ndef burn_start():\n    global burning_ops\n    burning_ops = True\n    return {\"burn\": \"on\"}\n\n@app.get(\"/burn/stop\")\ndef burn_stop():\n    global burning_ops\n    burning_ops = False\n    return {\"burn\": \"off\"}\n\n@app.get(\"/burn/broadcast\")\ndef burn_broadcast(action: str = \"start\"):\n    import urllib.request\n    pods = v1.list_namespaced_pod(namespace=\"ops\", label_selector=\"app=ops-api\")\n    results = []\n    for p in pods.items:\n        if p.status.phase == \"Running\" and p.status.pod_ip:\n            url = f\"http://{p.status.pod_ip}:8000/burn/{action}\"\n            try:\n                resp = urllib.request.urlopen(url, timeout=2).read()\n                results.append({\"pod\": p.metadata.name, \"ok\": True})\n            except Exception as e:\n                results.append({\"pod\": p.metadata.name, \"error\": str(e)})\n    return {\"broadcast\": action, \"count\": len(results), \"results\": results}\n"},"kind":"ConfigMap","metadata":{"annotations":{},"creationTimestamp":"2025-12-26T04:47:40Z","name":"ops-api-code","namespace":"ops","resourceVersion":"595966","uid":"a32b4def-a596-4cbb-9265-c4af6bea84da"}}
+  creationTimestamp: "2025-12-26T04:47:40Z"
+  name: ops-api-code
+  namespace: ops
+  resourceVersion: "597940"
+  uid: a32b4def-a596-4cbb-9265-c4af6bea84da

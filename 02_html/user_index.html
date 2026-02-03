@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta http-equiv="cache-control" content="no-store"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>SFO Mobility - User</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root{--bg:#0b0f14;--card:#111826;--bd:#243041;--txt:#e6edf3;--mut:#9fb2c8;--pri:#7dd3fc;--ok:#10b981;--warn:#f59e0b;--danger:#ef4444}
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{margin:0;font-family:Inter,system-ui,Arial;background:var(--bg);color:var(--txt);line-height:1.6}
+    .top{display:flex;justify-content:space-between;align-items:center;padding:16px;border-bottom:1px solid var(--bd);background:var(--card)}
+    .logo{font-size:20px;font-weight:800;color:var(--pri)}
+    .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin:16px}
+    .btn{display:inline-block;background:#1f2a3a;border:1px solid var(--bd);padding:12px 20px;border-radius:10px;color:var(--txt);cursor:pointer;margin:4px;font-size:14px;font-weight:600;transition:all .2s}
+    .btn:hover{background:#2a3f5f;transform:translateY(-1px)}
+    .btn:active{transform:translateY(0)}
+    .btn.primary{background:var(--pri);color:#000;border:none}
+    .btn.danger{background:var(--danger);color:#fff;border:none}
+    .btn.warn{background:var(--warn);color:#000;border:none}
+    .btn:disabled{opacity:.5;cursor:not-allowed}
+    #map{width:100%;height:450px;border-radius:8px;margin:16px 0;z-index:1}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin:16px}
+    .status{padding:8px 12px;background:var(--card);border:1px solid var(--bd);border-radius:8px;font-size:13px;color:var(--mut)}
+    .status.success{border-color:var(--ok);color:var(--ok)}
+    .status.error{border-color:var(--danger);color:var(--danger)}
+    .coords{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px}
+    .coord-box{padding:12px;background:#1a1f2e;border-radius:8px}
+    .coord-box h4{font-size:12px;color:var(--mut);margin-bottom:4px;text-transform:uppercase}
+    .coord-box p{font-size:16px;font-weight:600;color:var(--pri)}
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div class="logo">🚖 SFO Mobility</div>
+    <div style="font-size:13px;color:var(--mut)">User Dashboard</div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-bottom:12px">📍 San Francisco</h3>
+    <div id="map"></div>
+    
+    <div class="coords">
+      <div class="coord-box">
+        <h4>🟢 Pickup</h4>
+        <p id="pickup-coord">37.7749, -122.4194</p>
+      </div>
+      <div class="coord-box">
+        <h4>🔴 Dropoff</h4>
+        <p id="dropoff-coord">37.8049, -122.4094</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="btn primary" onclick="requestRide()">🚖 Request Ride</button>
+      <button class="btn warn" onclick="massiveRide()">💥 Massive Ride (100x)</button>
+      <button class="btn" onclick="randomizeCoords()">🎲 Random Coords</button>
+      <button class="btn danger" onclick="location.href='/admin/'">👤 Admin</button>
+    </div>
+
+    <div id="status" class="status" style="margin:16px"></div>
+  </div>
+
+  <script>
+    // 지도 초기화 (San Francisco)
+    const map = L.map('map').setView([37.7749, -122.4194], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    // 마커 아이콘
+    const pickupIcon = L.icon({
+      iconUrl: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzAiIGhlaWdodD0iNDAiIHZpZXdCb3g9IjAgMCAzMCA0MCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cGF0aCBkPSJNMTUgMEMxMC4wMjk0IDAgNiA0LjAyOTQzIDYgOUM2IDEzLjk3MDYgMTAgMjAgMTUgMzBDMjAgMjAgMjQgMTMuOTcwNiAyNCA5QzI0IDQuMDI5NDMgMTkuOTcwNiAwIDE1IDBaIiBmaWxsPSIjMTBiOTgxIi8+PGNpcmNsZSBjeD0iMTUiIGN5PSI5IiByPSI0IiBmaWxsPSJ3aGl0ZSIvPjwvc3ZnPg==',
+      iconSize: [30, 40],
+      iconAnchor: [15, 40]
+    });
+
+    const dropoffIcon = L.icon({
+      iconUrl: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzAiIGhlaWdodD0iNDAiIHZpZXdCb3g9IjAgMCAzMCA0MCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cGF0aCBkPSJNMTUgMEMxMC4wMjk0IDAgNiA0LjAyOTQzIDYgOUM2IDEzLjk3MDYgMTAgMjAgMTUgMzBDMjAgMjAgMjQgMTMuOTcwNiAyNCA5QzI0IDQuMDI5NDMgMTkuOTcwNiAwIDE1IDBaIiBmaWxsPSIjN2RkM2ZjIi8+PGNpcmNsZSBjeD0iMTUiIGN5PSI5IiByPSI0IiBmaWxsPSJ3aGl0ZSIvPjwvc3ZnPg==',
+      iconSize: [30, 40],
+      iconAnchor: [15, 40]
+    });
+
+    // 초기 좌표
+    let pickup = {lat: 37.7749, lng: -122.4194};
+    let dropoff = {lat: 37.8049, lng: -122.4094};
+
+    let pickupMarker = L.marker([pickup.lat, pickup.lng], {icon: pickupIcon, draggable: true}).addTo(map);
+    let dropoffMarker = L.marker([dropoff.lat, dropoff.lng], {icon: dropoffIcon, draggable: true}).addTo(map);
+
+    // 마커 드래그 이벤트
+    pickupMarker.on('dragend', function(e) {
+      const pos = e.target.getLatLng();
+      pickup = {lat: pos.lat.toFixed(4), lng: pos.lng.toFixed(4)};
+      updateCoords();
+    });
+
+    dropoffMarker.on('dragend', function(e) {
+      const pos = e.target.getLatLng();
+      dropoff = {lat: pos.lat.toFixed(4), lng: pos.lng.toFixed(4)};
+      updateCoords();
+    });
+
+    function updateCoords() {
+      document.getElementById('pickup-coord').textContent = `${pickup.lat}, ${pickup.lng}`;
+      document.getElementById('dropoff-coord').textContent = `${dropoff.lat}, ${dropoff.lng}`;
+    }
+
+    function randomizeCoords() {
+      pickup.lat = (37.7 + Math.random() * 0.2).toFixed(4);
+      pickup.lng = (-122.5 + Math.random() * 0.2).toFixed(4);
+      dropoff.lat = (37.7 + Math.random() * 0.2).toFixed(4);
+      dropoff.lng = (-122.5 + Math.random() * 0.2).toFixed(4);
+      
+      pickupMarker.setLatLng([pickup.lat, pickup.lng]);
+      dropoffMarker.setLatLng([dropoff.lat, dropoff.lng]);
+      updateCoords();
+      showStatus('🎲 Randomized coordinates', 'success');
+    }
+
+    function showStatus(msg, type = '') {
+      const el = document.getElementById('status');
+      el.textContent = msg;
+      el.className = 'status ' + type;
+    }
+
+    async function requestRide() {
+      showStatus('⏳ Requesting ride...', '');
+      try {
+        const res = await fetch('/api/ride', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            pickup_lat: parseFloat(pickup.lat),
+            pickup_lng: parseFloat(pickup.lng),
+            dropoff_lat: parseFloat(dropoff.lat),
+            dropoff_lng: parseFloat(dropoff.lng)
+          })
+        });
+        
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        showStatus(`✅ Ride #${data.ride_id} requested!`, 'success');
+        
+        // 택시 애니메이션 (간단히)
+        const taxiMarker = L.marker([pickup.lat, pickup.lng], {
+          icon: L.divIcon({html: '🚕', iconSize: [30, 30], className: ''})
+        }).addTo(map);
+        
+        setTimeout(() => {
+          taxiMarker.setLatLng([dropoff.lat, dropoff.lng]);
+          setTimeout(() => map.removeLayer(taxiMarker), 2000);
+        }, 1000);
+        
+      } catch (err) {
+        showStatus(`❌ Error: ${err.message}`, 'error');
+      }
+    }
+
+    async function massiveRide() {
+      if (!confirm('Create 100 rides? This will trigger HPA!')) return;
+      showStatus('⏳ Creating 100 rides...', '');
+      try {
+        const res = await fetch('/api/massive-ride', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({count: 100})
+        });
+        
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        showStatus(`✅ ${data.created} rides created! Watch HPA scale up.`, 'success');
+      } catch (err) {
+        showStatus(`❌ Error: ${err.message}`, 'error');
+      }
+    }
+
+    // 초기 좌표 표시
+    updateCoords();
+  </script>
+</body>
+</html>

@@ -1,0 +1,122 @@
+# ========================================
+# SFO 프로젝트 배포 순서 (국비 발표용)
+# ========================================
+
+# [사전 준비]
+# 1. Kubernetes 클러스터 준비 (1 Master + 3 Workers)
+# 2. kubectl 설치 및 클러스터 연결 확인
+kubectl cluster-info
+kubectl get nodes
+
+# 3. Ingress-Nginx Controller 설치
+kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.8.1/deploy/static/provider/baremetal/deploy.yaml
+
+# 4. Local-Path Provisioner 설치 (동적 PV 프로비저닝)
+kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.24/deploy/local-path-storage.yaml
+
+# 5. Metrics Server 설치 (HPA 필수)
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+
+# ========================================
+# [1단계] 네임스페이스 생성
+# ========================================
+kubectl create namespace demo
+kubectl create namespace sfo  
+kubectl create namespace ops
+
+# ========================================
+# [2단계] Secret 생성 (MySQL 비밀번호)
+# ========================================
+MYSQL_PASSWORD=$(cat mysql-secret.password.txt)
+kubectl create secret generic mysql-secret \
+  --from-literal=password="${MYSQL_PASSWORD}" \
+  -n sfo
+
+# ========================================
+# [3단계] YAML 정제 (메타데이터 제거)
+# ========================================
+python3 sanitize_yaml.py sfo.core.yaml sfo.core.clean.yaml
+python3 sanitize_yaml.py sfo.backend-code.yaml sfo.backend-code.clean.yaml
+python3 sanitize_yaml.py ops.core.yaml ops.core.clean.yaml
+python3 sanitize_yaml.py ops.ops-api-code.yaml ops.ops-api-code.clean.yaml
+python3 sanitize_yaml.py demo.web-nginx-conf.yaml demo.web-nginx-conf.clean.yaml
+python3 sanitize_yaml.py demo.core.yaml demo.core.clean.yaml
+
+# ========================================
+# [4단계] SFO 네임스페이스 배포 (Backend + MySQL)
+# ========================================
+# 4-1. MySQL StatefulSet + Backend Deployment
+kubectl apply -f sfo.core.clean.yaml
+
+# 4-2. Backend 소스코드 (ConfigMap)
+kubectl apply -f sfo.backend-code.clean.yaml
+
+# 4-3. MySQL Ready 대기 (최대 3분)
+kubectl rollout status statefulset/mysql-replica -n sfo --timeout=180s
+
+# 4-4. MySQL 데이터 복구 (13,000+ rides)
+MYSQL_POD=$(kubectl get pod -n sfo -l app=mysql-replica -o jsonpath='{.items[0].metadata.name}')
+kubectl cp SFO_HANDOVER_DB_20260108-080559.sql sfo/${MYSQL_POD}:/tmp/dump.sql
+kubectl exec -n sfo ${MYSQL_POD} -- mysql -uroot -p"${MYSQL_PASSWORD}" sfo < /tmp/dump.sql
+
+# 4-5. Backend Ready 확인
+kubectl rollout status deployment/backend -n sfo --timeout=180s
+
+# ========================================
+# [5단계] OPS 네임스페이스 배포 (Monitoring)
+# ========================================
+# 5-1. OPS API + ServiceAccount + RBAC
+kubectl apply -f ops.core.clean.yaml
+
+# 5-2. OPS API 소스코드 (ConfigMap)
+kubectl apply -f ops.ops-api-code.clean.yaml
+
+# 5-3. OPS API Ready 확인
+kubectl rollout status deployment/ops-api -n ops --timeout=180s
+
+# ========================================
+# [6단계] DEMO 네임스페이스 배포 (Web Frontend)
+# ========================================
+# 6-1. Nginx ConfigMap + Web Deployment
+kubectl apply -f demo.web-nginx-conf.clean.yaml
+kubectl apply -f demo.core.clean.yaml
+
+# 6-2. Web Ready 확인
+kubectl rollout status deployment/web -n demo --timeout=180s
+
+# ========================================
+# [7단계] 접속 확인
+# ========================================
+# NodePort 접속 (모든 Worker Node IP에서 접근 가능)
+NODE_IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[0].address}')
+echo "User UI:  http://${NODE_IP}:30080/user/"
+echo "Admin UI: http://${NODE_IP}:30080/admin/"
+echo "Backend:  http://${NODE_IP}:30081/healthz"
+echo "OPS API:  http://${NODE_IP}:30082/healthz"
+
+# Ingress 접속 (도메인 기반)
+echo "192.168.227.131  demo.sfo.local" | sudo tee -a /etc/hosts
+echo "Ingress User UI:  http://demo.sfo.local/user"
+echo "Ingress Admin UI: http://demo.sfo.local/admin"
+
+# ========================================
+# [8단계] 상태 확인
+# ========================================
+# Pod 상태
+kubectl get pods -n demo
+kubectl get pods -n sfo
+kubectl get pods -n ops
+
+# HPA 상태
+kubectl get hpa -n sfo
+kubectl get hpa -n ops
+
+# Service 상태
+kubectl get svc -A | grep -E 'demo|sfo|ops'
+
+# Ingress 상태
+kubectl get ingress -n demo
+
+# ========================================
+# [완료] 배포 완료 ✅
+# ========================================

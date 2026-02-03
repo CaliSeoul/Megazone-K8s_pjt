@@ -1,0 +1,304 @@
+apiVersion: v1
+items:
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    annotations:
+      deployment.kubernetes.io/revision: "22"
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"apps/v1","kind":"Deployment","metadata":{"annotations":{},"name":"ops-api","namespace":"ops"},"spec":{"replicas":1,"selector":{"matchLabels":{"app":"ops-api"}},"template":{"metadata":{"labels":{"app":"ops-api"}},"spec":{"containers":[{"args":["pip -q install fastapi uvicorn kubernetes \u0026\u0026 \\\nuvicorn main:app --host 0.0.0.0 --port 8000\n"],"command":["/bin/sh","-lc"],"env":[{"name":"PYTHONDONTWRITEBYTECODE","value":"1"}],"image":"happinessalways/ops-api:0.2","name":"api","ports":[{"containerPort":8000}],"volumeMounts":[{"mountPath":"/app","name":"code"}],"workingDir":"/app"}],"serviceAccountName":"ops-api","volumes":[{"configMap":{"name":"ops-api-code"},"name":"code"}]}}}}
+    creationTimestamp: "2025-12-31T03:43:29Z"
+    generation: 384
+    labels:
+      app: ops-api
+    name: ops-api
+    namespace: ops
+    resourceVersion: "633685"
+    uid: fa42dadc-dcc0-4f98-8e3c-9a63fe000904
+  spec:
+    progressDeadlineSeconds: 600
+    replicas: 3
+    revisionHistoryLimit: 10
+    selector:
+      matchLabels:
+        app: ops-api
+    strategy:
+      rollingUpdate:
+        maxSurge: 25%
+        maxUnavailable: 25%
+      type: RollingUpdate
+    template:
+      metadata:
+        annotations:
+          kubectl.kubernetes.io/restartedAt: "2026-01-07T21:53:03+09:00"
+        creationTimestamp: null
+        labels:
+          app: ops-api
+      spec:
+        containers:
+        - args:
+          - |
+            pip -q install fastapi uvicorn kubernetes && \
+            uvicorn main:app --host 0.0.0.0 --port 8000
+          command:
+          - /bin/sh
+          - -lc
+          env:
+          - name: PYTHONDONTWRITEBYTECODE
+            value: "1"
+          image: happinessalways/ops-api:0.2
+          imagePullPolicy: IfNotPresent
+          name: api
+          ports:
+          - containerPort: 8000
+            protocol: TCP
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          volumeMounts:
+          - mountPath: /app
+            name: code
+          workingDir: /app
+        dnsPolicy: ClusterFirst
+        restartPolicy: Always
+        schedulerName: default-scheduler
+        securityContext: {}
+        serviceAccount: ops-api
+        serviceAccountName: ops-api
+        terminationGracePeriodSeconds: 30
+        volumes:
+        - configMap:
+            defaultMode: 420
+            name: ops-api-code
+          name: code
+  status:
+    availableReplicas: 3
+    conditions:
+    - lastTransitionTime: "2025-12-31T03:43:29Z"
+      lastUpdateTime: "2026-01-07T12:53:07Z"
+      message: ReplicaSet "ops-api-69b5448c8d" has successfully progressed.
+      reason: NewReplicaSetAvailable
+      status: "True"
+      type: Progressing
+    - lastTransitionTime: "2026-01-08T00:48:10Z"
+      lastUpdateTime: "2026-01-08T00:48:10Z"
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+    observedGeneration: 384
+    readyReplicas: 3
+    replicas: 3
+    updatedReplicas: 3
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    annotations:
+      deployment.kubernetes.io/revision: "1"
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"apps/v1","kind":"Deployment","metadata":{"annotations":{},"name":"ops-loadgen","namespace":"ops"},"spec":{"replicas":1,"selector":{"matchLabels":{"app":"ops-loadgen"}},"template":{"metadata":{"labels":{"app":"ops-loadgen"}},"spec":{"containers":[{"image":"tiangolo/uvicorn-gunicorn-fastapi:python3.11","name":"api","ports":[{"containerPort":80}],"volumeMounts":[{"mountPath":"/app/main.py","name":"app","subPath":"main.py"}]}],"volumes":[{"configMap":{"items":[{"key":"main.py","path":"main.py"}],"name":"ops-loadgen-app"},"name":"app"}]}}}}
+    creationTimestamp: "2025-12-31T12:28:38Z"
+    generation: 2
+    name: ops-loadgen
+    namespace: ops
+    resourceVersion: "356063"
+    uid: 0f9de115-30ca-4a41-8a78-3b2097073da3
+  spec:
+    progressDeadlineSeconds: 600
+    replicas: 0
+    revisionHistoryLimit: 10
+    selector:
+      matchLabels:
+        app: ops-loadgen
+    strategy:
+      rollingUpdate:
+        maxSurge: 25%
+        maxUnavailable: 25%
+      type: RollingUpdate
+    template:
+      metadata:
+        creationTimestamp: null
+        labels:
+          app: ops-loadgen
+      spec:
+        containers:
+        - image: tiangolo/uvicorn-gunicorn-fastapi:python3.11
+          imagePullPolicy: IfNotPresent
+          name: api
+          ports:
+          - containerPort: 80
+            protocol: TCP
+          resources: {}
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          volumeMounts:
+          - mountPath: /app/main.py
+            name: app
+            subPath: main.py
+        dnsPolicy: ClusterFirst
+        restartPolicy: Always
+        schedulerName: default-scheduler
+        securityContext: {}
+        terminationGracePeriodSeconds: 30
+        volumes:
+        - configMap:
+            defaultMode: 420
+            items:
+            - key: main.py
+              path: main.py
+            name: ops-loadgen-app
+          name: app
+  status:
+    conditions:
+    - lastTransitionTime: "2025-12-31T12:28:38Z"
+      lastUpdateTime: "2025-12-31T12:29:16Z"
+      message: ReplicaSet "ops-loadgen-78785d7d4c" has successfully progressed.
+      reason: NewReplicaSetAvailable
+      status: "True"
+      type: Progressing
+    - lastTransitionTime: "2026-01-02T04:23:05Z"
+      lastUpdateTime: "2026-01-02T04:23:05Z"
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+    observedGeneration: 2
+- apiVersion: v1
+  kind: Service
+  metadata:
+    creationTimestamp: "2025-12-31T03:43:29Z"
+    labels:
+      app: ops-api
+    name: ops-api
+    namespace: ops
+    resourceVersion: "248321"
+    uid: 0680578a-a13e-4247-bca6-d989f153cf0b
+  spec:
+    clusterIP: 10.96.153.253
+    clusterIPs:
+    - 10.96.153.253
+    externalTrafficPolicy: Cluster
+    internalTrafficPolicy: Cluster
+    ipFamilies:
+    - IPv4
+    ipFamilyPolicy: SingleStack
+    ports:
+    - nodePort: 30082
+      port: 8000
+      protocol: TCP
+      targetPort: 8000
+    selector:
+      app: ops-api
+    sessionAffinity: None
+    type: NodePort
+  status:
+    loadBalancer: {}
+- apiVersion: v1
+  kind: Service
+  metadata:
+    annotations:
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"v1","kind":"Service","metadata":{"annotations":{},"name":"ops-loadgen","namespace":"ops"},"spec":{"ports":[{"name":"http","nodePort":30083,"port":80,"targetPort":80}],"selector":{"app":"ops-loadgen"},"type":"NodePort"}}
+    creationTimestamp: "2025-12-31T12:28:38Z"
+    name: ops-loadgen
+    namespace: ops
+    resourceVersion: "249713"
+    uid: a5c99070-0d61-4d43-b368-6669f4d9fca9
+  spec:
+    clusterIP: 10.99.211.228
+    clusterIPs:
+    - 10.99.211.228
+    externalTrafficPolicy: Cluster
+    internalTrafficPolicy: Cluster
+    ipFamilies:
+    - IPv4
+    ipFamilyPolicy: SingleStack
+    ports:
+    - name: http
+      nodePort: 30083
+      port: 80
+      protocol: TCP
+      targetPort: 80
+    selector:
+      app: ops-loadgen
+    sessionAffinity: None
+    type: NodePort
+  status:
+    loadBalancer: {}
+- apiVersion: autoscaling/v2
+  kind: HorizontalPodAutoscaler
+  metadata:
+    annotations:
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"autoscaling/v2","kind":"HorizontalPodAutoscaler","metadata":{"annotations":{},"name":"ops-api","namespace":"ops"},"spec":{"behavior":{"scaleDown":{"policies":[{"periodSeconds":10,"type":"Pods","value":1}],"selectPolicy":"Max","stabilizationWindowSeconds":10},"scaleUp":{"policies":[{"periodSeconds":5,"type":"Pods","value":4}],"selectPolicy":"Max","stabilizationWindowSeconds":0}},"maxReplicas":5,"metrics":[{"resource":{"name":"cpu","target":{"averageUtilization":50,"type":"Utilization"}},"type":"Resource"}],"minReplicas":1,"scaleTargetRef":{"apiVersion":"apps/v1","kind":"Deployment","name":"ops-api"}}}
+    creationTimestamp: "2025-12-29T05:00:24Z"
+    name: ops-api
+    namespace: ops
+    resourceVersion: "665749"
+    uid: b7c27b75-4dc4-4312-93e7-910e1baae7e7
+  spec:
+    behavior:
+      scaleDown:
+        policies:
+        - periodSeconds: 10
+          type: Pods
+          value: 1
+        selectPolicy: Max
+        stabilizationWindowSeconds: 5
+      scaleUp:
+        policies:
+        - periodSeconds: 5
+          type: Pods
+          value: 4
+        selectPolicy: Max
+        stabilizationWindowSeconds: 0
+    maxReplicas: 5
+    metrics:
+    - resource:
+        name: cpu
+        target:
+          averageUtilization: 50
+          type: Utilization
+      type: Resource
+    minReplicas: 3
+    scaleTargetRef:
+      apiVersion: apps/v1
+      kind: Deployment
+      name: ops-api
+  status:
+    conditions:
+    - lastTransitionTime: "2025-12-29T05:00:39Z"
+      message: recommended size matches current size
+      reason: ReadyForNewScale
+      status: "True"
+      type: AbleToScale
+    - lastTransitionTime: "2026-01-08T00:48:32Z"
+      message: the HPA was able to successfully calculate a replica count from cpu
+        resource utilization (percentage of request)
+      reason: ValidMetricFound
+      status: "True"
+      type: ScalingActive
+    - lastTransitionTime: "2026-01-08T07:09:35Z"
+      message: the desired replica count is less than the minimum replica count
+      reason: TooFewReplicas
+      status: "True"
+      type: ScalingLimited
+    currentMetrics:
+    - resource:
+        current:
+          averageUtilization: 3
+          averageValue: 3m
+        name: cpu
+      type: Resource
+    currentReplicas: 3
+    desiredReplicas: 3
+    lastScaleTime: "2026-01-08T03:06:02Z"
+kind: List
+metadata:
+  resourceVersion: ""

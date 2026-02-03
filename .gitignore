@@ -1,0 +1,18 @@
+# Ignore secrets
+04_notes/mysql-secret.password.txt
+
+# Ignore logs and handover dumps
+*.log
+03_db/*.txt
+05_docs/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual environments
+.venv/
+venv/
+env/

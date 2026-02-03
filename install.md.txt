@@ -1,0 +1,156 @@
+
+# SFO Handover Package - 설치 가이드
+
+본 패키지는 Kubernetes 기반 SFO(San Francisco Ops) 프로젝트의 완전한 핸드오버 산출물입니다.
+
+## 📦 패키지 구조
+
+SFO_HANDOVER_PKG_YYYYMMDD-HHMMSS/
+├── 01_manifests/ # Kubernetes YAML (Deployment, Service, Ingress, ConfigMap 등)
+├── 02_html/ # Admin/User UI 정적 파일
+├── 03_db/ # MySQL 덤프 + 외부 VM 설정 정보
+├── 04_notes/ # mysql-secret 비밀번호
+├── README.md # 본 가이드
+├── sanitize_yaml.py # YAML 정제 스크립트 (메타데이터 제거용)
+└── 10_install_on_target.sh # 자동 설치 스크립트
+
+text
+
+---
+
+## 🚀 빠른 설치 (3단계)
+
+### 1단계: 사전 준비
+
+- Kubernetes 클러스터 준비 (Master + Worker)
+- `kubectl` 명령 사용 가능 확인
+- `local-path` StorageClass 설치 (또는 다른 동적 프로비저닝 SC)
+- Python 3.x + PyYAML 설치 (YAML 정제용)
+
+```bash
+# PyYAML 설치 (Ubuntu/Debian 기준)
+sudo apt install python3-yaml -y
+2단계: YAML 정제 (불필요한 메타데이터 제거)
+원본 YAML에는 kubectl get -o yaml로 수집된 런타임 메타데이터(uid, resourceVersion 등)가 포함되어 있어 그대로 apply하면 에러가 날 수 있습니다.
+
+아래 명령으로 정제된 .clean.yaml 파일을 생성하세요.
+
+bash
+cd SFO_HANDOVER_PKG_YYYYMMDD-HHMMSS
+
+python3 sanitize_yaml.py 01_manifests/demo.core.yaml \
+    01_manifests/demo.core.clean.yaml
+
+python3 sanitize_yaml.py 01_manifests/demo.web-nginx-conf.yaml \
+    01_manifests/demo.web-nginx-conf.clean.yaml
+
+python3 sanitize_yaml.py 01_manifests/sfo.core.yaml \
+    01_manifests/sfo.core.clean.yaml
+
+python3 sanitize_yaml.py 01_manifests/sfo.backend-code.yaml \
+    01_manifests/sfo.backend-code.clean.yaml
+
+python3 sanitize_yaml.py 01_manifests/ops.core.yaml \
+    01_manifests/ops.core.clean.yaml
+
+python3 sanitize_yaml.py 01_manifests/ops.ops-api-code.yaml \
+    01_manifests/ops.ops-api-code.clean.yaml
+3단계: 자동 설치 실행
+bash
+chmod +x 10_install_on_target.sh
+./10_install_on_target.sh .
+자동 실행 내용:
+
+네임스페이스 생성 (demo, sfo, ops)
+
+MySQL secret 생성 (mysql-secret)
+
+정제된 YAML 적용 (Deployment, Service, ConfigMap, Ingress, PVC, HPA 등)
+
+MySQL Pod Ready 대기
+
+DB 복구 (03_db/sfo.sql 임포트 - 13,000+ rides 데이터)
+
+Backend / Ops-API / Web Pod Ready 확인
+
+설치 완료 메시지 예시:
+
+text
+=== 설치 완료 (기본 NodePort 기준) ===
+User UI :  http://<node-ip>:30080/user/
+Admin UI:  http://<node-ip>:30080/admin/
+API(health): http://<node-ip>:30081/healthz
+🔍 설치 확인
+Pod 상태 확인
+bash
+kubectl get pods -n demo
+kubectl get pods -n sfo
+kubectl get pods -n ops
+정상 상태:
+
+demo 네임스페이스: web 파드 Running
+
+sfo 네임스페이스: backend, mysql-replica 파드 Running
+
+ops 네임스페이스: ops-api 파드 Running
+
+Ingress 확인
+bash
+kubectl get ingress -n demo
+🌐 Ingress 접속 설정 (도메인 기반)
+1. ingress-nginx IP 확인
+bash
+kubectl get svc -n ingress-nginx
+EXTERNAL-IP 또는 Worker 노드 IP를 확인합니다 (예: 192.168.227.131).
+
+2. /etc/hosts 설정
+접속할 PC에서 hosts 파일을 편집합니다.
+
+Linux/Mac:
+
+bash
+sudo vi /etc/hosts
+Windows:
+
+powershell
+notepad C:\Windows\System32\drivers\etc\hosts
+추가할 내용:
+
+text
+192.168.227.131  demo.sfo.local
+3. 브라우저 접속
+User UI: http://demo.sfo.local/user
+
+Admin UI: http://demo.sfo.local/admin
+
+📂 주요 파일 설명
+파일/폴더	설명
+01_manifests/*.clean.yaml	정제된 Kubernetes 매니페스트 (apply 가능)
+02_html/admin_index.html	Admin 대시보드 SPA
+02_html/user_index.html	User 라이드 관리 UI
+03_db/sfo.sql	MySQL 스키마 + 데이터 덤프 (13,000+ rides)
+03_db/vm_*.txt	외부 VM MySQL 환경 정보 (참고용)
+04_notes/mysql-secret.password.txt	MySQL root 비밀번호 (K8s Secret용)
+sanitize_yaml.py	YAML 메타데이터 정제 스크립트
+10_install_on_target.sh	전체 자동 설치 스크립트
+⚠️ 트러블슈팅
+MySQL 덤프 임포트 실패 (1045 Access Denied)
+04_notes/mysql-secret.password.txt의 비밀번호와 MySQL root 비밀번호가 다른 경우
+
+해결: Secret 재생성 또는 MySQL Pod 재초기화 (PVC 정리 필요)
+
+Pod가 Pending 상태
+PVC가 Bound되지 않았을 가능성
+
+확인: kubectl get pvc -n sfo
+
+해결: StorageClass 설정 확인 (local-path 등)
+
+Ingress 접속 안 됨
+ingress-nginx 컨트롤러 미설치
+
+확인: kubectl get pods -n ingress-nginx
+
+해결: NodePort로 먼저 접속 (http://<node-ip>:30080/user)
+
+📞 문의

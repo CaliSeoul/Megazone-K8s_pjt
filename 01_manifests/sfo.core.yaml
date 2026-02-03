@@ -1,0 +1,482 @@
+apiVersion: v1
+items:
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    annotations:
+      deployment.kubernetes.io/revision: "11"
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"apps/v1","kind":"Deployment","metadata":{"annotations":{},"name":"backend","namespace":"sfo"},"spec":{"replicas":2,"selector":{"matchLabels":{"app":"backend"}},"template":{"metadata":{"labels":{"app":"backend"}},"spec":{"containers":[{"args":["pip -q install fastapi uvicorn mysql-connector-python \u0026\u0026\nuvicorn main:app --host 0.0.0.0 --port 8000\n"],"command":["/bin/sh","-lc"],"env":[{"name":"MYSQL_HOST","value":"mysql.sfo"},{"name":"MYSQL_USER","value":"root"},{"name":"MYSQL_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"mysql-secret"}}}],"image":"python:3.12-slim","livenessProbe":{"httpGet":{"path":"/healthz","port":8000},"initialDelaySeconds":10,"periodSeconds":10},"name":"api","ports":[{"containerPort":8000,"name":"http"}],"readinessProbe":{"httpGet":{"path":"/healthz","port":8000},"initialDelaySeconds":5,"periodSeconds":5},"resources":{"limits":{"cpu":"500m","memory":"256Mi"},"requests":{"cpu":"100m","memory":"128Mi"}},"volumeMounts":[{"mountPath":"/app","name":"code"}],"workingDir":"/app"}],"volumes":[{"configMap":{"name":"backend-code"},"name":"code"}]}}}}
+    creationTimestamp: "2025-12-30T08:11:00Z"
+    generation: 121
+    name: backend
+    namespace: sfo
+    resourceVersion: "634453"
+    uid: 8b428b97-f1a5-4a63-9b9e-175583df2baa
+  spec:
+    progressDeadlineSeconds: 600
+    replicas: 3
+    revisionHistoryLimit: 10
+    selector:
+      matchLabels:
+        app: backend
+    strategy:
+      rollingUpdate:
+        maxSurge: 25%
+        maxUnavailable: 25%
+      type: RollingUpdate
+    template:
+      metadata:
+        annotations:
+          kubectl.kubernetes.io/restartedAt: "2026-01-07T23:22:30+09:00"
+        creationTimestamp: null
+        labels:
+          app: backend
+      spec:
+        containers:
+        - args:
+          - |
+            pip -q install fastapi uvicorn mysql-connector-python &&
+            uvicorn main:app --host 0.0.0.0 --port 8000
+          command:
+          - /bin/sh
+          - -lc
+          env:
+          - name: MYSQL_HOST
+            value: 192.168.227.135
+          - name: MYSQL_USER
+            value: root
+          - name: MYSQL_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                key: password
+                name: mysql-secret
+          image: python:3.12-slim
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /healthz
+              port: 8000
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 1
+          name: api
+          ports:
+          - containerPort: 8000
+            name: http
+            protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /healthz
+              port: 8000
+              scheme: HTTP
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            successThreshold: 1
+            timeoutSeconds: 1
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          volumeMounts:
+          - mountPath: /app
+            name: code
+          workingDir: /app
+        dnsPolicy: ClusterFirst
+        restartPolicy: Always
+        schedulerName: default-scheduler
+        securityContext: {}
+        terminationGracePeriodSeconds: 30
+        volumes:
+        - configMap:
+            defaultMode: 420
+            name: backend-code
+          name: code
+  status:
+    availableReplicas: 3
+    conditions:
+    - lastTransitionTime: "2025-12-30T08:11:00Z"
+      lastUpdateTime: "2026-01-07T14:23:09Z"
+      message: ReplicaSet "backend-854d759b94" has successfully progressed.
+      reason: NewReplicaSetAvailable
+      status: "True"
+      type: Progressing
+    - lastTransitionTime: "2026-01-08T03:12:12Z"
+      lastUpdateTime: "2026-01-08T03:12:12Z"
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+    observedGeneration: 121
+    readyReplicas: 3
+    replicas: 3
+    updatedReplicas: 3
+- apiVersion: v1
+  kind: Service
+  metadata:
+    annotations:
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"v1","kind":"Service","metadata":{"annotations":{},"name":"backend","namespace":"sfo"},"spec":{"ports":[{"name":"http","nodePort":30081,"port":8000,"protocol":"TCP","targetPort":8000}],"selector":{"app":"backend"},"type":"NodePort"}}
+    creationTimestamp: "2025-12-30T08:18:12Z"
+    name: backend
+    namespace: sfo
+    resourceVersion: "199290"
+    uid: 14e1221e-a613-4aa9-84cb-141ac1da5dcd
+  spec:
+    clusterIP: 10.104.219.76
+    clusterIPs:
+    - 10.104.219.76
+    externalTrafficPolicy: Cluster
+    internalTrafficPolicy: Cluster
+    ipFamilies:
+    - IPv4
+    ipFamilyPolicy: SingleStack
+    ports:
+    - name: http
+      nodePort: 30081
+      port: 8000
+      protocol: TCP
+      targetPort: 8000
+    selector:
+      app: backend
+    sessionAffinity: None
+    type: NodePort
+  status:
+    loadBalancer: {}
+- apiVersion: v1
+  kind: Service
+  metadata:
+    annotations:
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"v1","kind":"Service","metadata":{"annotations":{},"name":"mysql","namespace":"sfo"},"spec":{"ports":[{"name":"mysql","port":3306,"targetPort":3306}],"selector":{"app":"mysql-replica"},"type":"ClusterIP"}}
+    creationTimestamp: "2026-01-07T12:12:05Z"
+    name: mysql
+    namespace: sfo
+    resourceVersion: "592839"
+    uid: ebab9a1c-abb9-47f1-b354-417d2baebc75
+  spec:
+    clusterIP: 10.104.79.195
+    clusterIPs:
+    - 10.104.79.195
+    internalTrafficPolicy: Cluster
+    ipFamilies:
+    - IPv4
+    ipFamilyPolicy: SingleStack
+    ports:
+    - name: mysql
+      port: 3306
+      protocol: TCP
+      targetPort: 3306
+    selector:
+      app: mysql-replica
+    sessionAffinity: None
+    type: ClusterIP
+  status:
+    loadBalancer: {}
+- apiVersion: v1
+  kind: Service
+  metadata:
+    annotations:
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"v1","kind":"Service","metadata":{"annotations":{},"name":"mysql-replica","namespace":"sfo"},"spec":{"ports":[{"name":"mysql","nodePort":30307,"port":3306}],"selector":{"app":"mysql-replica"},"type":"NodePort"}}
+    creationTimestamp: "2026-01-07T07:22:58Z"
+    name: mysql-replica
+    namespace: sfo
+    resourceVersion: "577594"
+    uid: cbb37f17-cd58-4220-94a2-b04c69aaa299
+  spec:
+    clusterIP: 10.102.65.218
+    clusterIPs:
+    - 10.102.65.218
+    externalTrafficPolicy: Cluster
+    internalTrafficPolicy: Cluster
+    ipFamilies:
+    - IPv4
+    ipFamilyPolicy: SingleStack
+    ports:
+    - name: mysql
+      nodePort: 30307
+      port: 3306
+      protocol: TCP
+      targetPort: 3306
+    selector:
+      app: mysql-replica
+    sessionAffinity: None
+    type: NodePort
+  status:
+    loadBalancer: {}
+- apiVersion: v1
+  kind: Service
+  metadata:
+    annotations:
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"v1","kind":"Service","metadata":{"annotations":{},"name":"mysql-replica-headless","namespace":"sfo"},"spec":{"clusterIP":"None","ports":[{"name":"mysql","port":3306}],"selector":{"app":"mysql-replica"}}}
+    creationTimestamp: "2026-01-07T07:22:58Z"
+    name: mysql-replica-headless
+    namespace: sfo
+    resourceVersion: "577589"
+    uid: d5f8e7dd-bda9-4ba1-8206-e73453770f85
+  spec:
+    clusterIP: None
+    clusterIPs:
+    - None
+    internalTrafficPolicy: Cluster
+    ipFamilies:
+    - IPv4
+    ipFamilyPolicy: SingleStack
+    ports:
+    - name: mysql
+      port: 3306
+      protocol: TCP
+      targetPort: 3306
+    selector:
+      app: mysql-replica
+    sessionAffinity: None
+    type: ClusterIP
+  status:
+    loadBalancer: {}
+- apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata:
+    annotations:
+      pv.kubernetes.io/bind-completed: "yes"
+      pv.kubernetes.io/bound-by-controller: "yes"
+      volume.beta.kubernetes.io/storage-provisioner: rancher.io/local-path
+      volume.kubernetes.io/selected-node: k8spjt-w1
+      volume.kubernetes.io/storage-provisioner: rancher.io/local-path
+    creationTimestamp: "2026-01-07T07:22:59Z"
+    finalizers:
+    - kubernetes.io/pvc-protection
+    labels:
+      app: mysql-replica
+    name: data-mysql-replica-0
+    namespace: sfo
+    resourceVersion: "577739"
+    uid: 0f5a02a2-d542-4e59-a8f1-13a4302177b8
+  spec:
+    accessModes:
+    - ReadWriteOnce
+    resources:
+      requests:
+        storage: 5Gi
+    storageClassName: local-path
+    volumeMode: Filesystem
+    volumeName: pvc-0f5a02a2-d542-4e59-a8f1-13a4302177b8
+  status:
+    accessModes:
+    - ReadWriteOnce
+    capacity:
+      storage: 5Gi
+    phase: Bound
+- apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata:
+    annotations:
+      pv.kubernetes.io/bind-completed: "yes"
+      pv.kubernetes.io/bound-by-controller: "yes"
+      volume.beta.kubernetes.io/storage-provisioner: rancher.io/local-path
+      volume.kubernetes.io/selected-node: k8spjt-w3
+      volume.kubernetes.io/storage-provisioner: rancher.io/local-path
+    creationTimestamp: "2026-01-07T07:24:39Z"
+    finalizers:
+    - kubernetes.io/pvc-protection
+    labels:
+      app: mysql-replica
+    name: data-mysql-replica-1
+    namespace: sfo
+    resourceVersion: "578001"
+    uid: ab6cfd77-5f38-480a-a0fb-371cd948d99a
+  spec:
+    accessModes:
+    - ReadWriteOnce
+    resources:
+      requests:
+        storage: 5Gi
+    storageClassName: local-path
+    volumeMode: Filesystem
+    volumeName: pvc-ab6cfd77-5f38-480a-a0fb-371cd948d99a
+  status:
+    accessModes:
+    - ReadWriteOnce
+    capacity:
+      storage: 5Gi
+    phase: Bound
+- apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata:
+    annotations:
+      pv.kubernetes.io/bind-completed: "yes"
+      pv.kubernetes.io/bound-by-controller: "yes"
+      volume.beta.kubernetes.io/storage-provisioner: rancher.io/local-path
+      volume.kubernetes.io/selected-node: k8spjt-w2
+      volume.kubernetes.io/storage-provisioner: rancher.io/local-path
+    creationTimestamp: "2026-01-07T07:38:50Z"
+    finalizers:
+    - kubernetes.io/pvc-protection
+    labels:
+      app: mysql-replica
+    name: data-mysql-replica-2
+    namespace: sfo
+    resourceVersion: "579995"
+    uid: 0db9c99a-0be4-4717-97b5-62e92bc58e63
+  spec:
+    accessModes:
+    - ReadWriteOnce
+    resources:
+      requests:
+        storage: 5Gi
+    storageClassName: local-path
+    volumeMode: Filesystem
+    volumeName: pvc-0db9c99a-0be4-4717-97b5-62e92bc58e63
+  status:
+    accessModes:
+    - ReadWriteOnce
+    capacity:
+      storage: 5Gi
+    phase: Bound
+- apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata:
+    annotations:
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"annotations":{},"name":"mysql-backup-pvc","namespace":"sfo"},"spec":{"accessModes":["ReadWriteOnce"],"resources":{"requests":{"storage":"5Gi"}},"storageClassName":"local-path"}}
+      pv.kubernetes.io/bind-completed: "yes"
+      pv.kubernetes.io/bound-by-controller: "yes"
+      volume.beta.kubernetes.io/storage-provisioner: rancher.io/local-path
+      volume.kubernetes.io/selected-node: k8spjt-w2
+      volume.kubernetes.io/storage-provisioner: rancher.io/local-path
+    creationTimestamp: "2025-12-24T07:19:37Z"
+    finalizers:
+    - kubernetes.io/pvc-protection
+    name: mysql-backup-pvc
+    namespace: sfo
+    resourceVersion: "1733"
+    uid: 82efc84c-5d4c-4838-864e-f48fe4911e6c
+  spec:
+    accessModes:
+    - ReadWriteOnce
+    resources:
+      requests:
+        storage: 5Gi
+    storageClassName: local-path
+    volumeMode: Filesystem
+    volumeName: pvc-82efc84c-5d4c-4838-864e-f48fe4911e6c
+  status:
+    accessModes:
+    - ReadWriteOnce
+    capacity:
+      storage: 5Gi
+    phase: Bound
+- apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata:
+    annotations:
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"annotations":{},"name":"mysql-pvc","namespace":"sfo"},"spec":{"accessModes":["ReadWriteOnce"],"resources":{"requests":{"storage":"5Gi"}},"storageClassName":"local-path"}}
+      pv.kubernetes.io/bind-completed: "yes"
+      pv.kubernetes.io/bound-by-controller: "yes"
+      volume.beta.kubernetes.io/storage-provisioner: rancher.io/local-path
+      volume.kubernetes.io/selected-node: k8spjt-w1
+      volume.kubernetes.io/storage-provisioner: rancher.io/local-path
+    creationTimestamp: "2025-12-24T07:18:42Z"
+    finalizers:
+    - kubernetes.io/pvc-protection
+    name: mysql-pvc
+    namespace: sfo
+    resourceVersion: "1574"
+    uid: eb302f39-3131-4322-8446-4663a216b8fe
+  spec:
+    accessModes:
+    - ReadWriteOnce
+    resources:
+      requests:
+        storage: 5Gi
+    storageClassName: local-path
+    volumeMode: Filesystem
+    volumeName: pvc-eb302f39-3131-4322-8446-4663a216b8fe
+  status:
+    accessModes:
+    - ReadWriteOnce
+    capacity:
+      storage: 5Gi
+    phase: Bound
+- apiVersion: autoscaling/v2
+  kind: HorizontalPodAutoscaler
+  metadata:
+    annotations:
+      kubectl.kubernetes.io/last-applied-configuration: |
+        {"apiVersion":"autoscaling/v2","kind":"HorizontalPodAutoscaler","metadata":{"annotations":{},"name":"backend-hpa","namespace":"sfo"},"spec":{"behavior":{"scaleDown":{"policies":[{"periodSeconds":15,"type":"Pods","value":1}],"stabilizationWindowSeconds":30},"scaleUp":{"policies":[{"periodSeconds":15,"type":"Percent","value":100}],"stabilizationWindowSeconds":0}},"maxReplicas":10,"metrics":[{"resource":{"name":"cpu","target":{"averageUtilization":50,"type":"Utilization"}},"type":"Resource"}],"minReplicas":2,"scaleTargetRef":{"apiVersion":"apps/v1","kind":"Deployment","name":"backend"}}}
+    creationTimestamp: "2026-01-02T07:46:22Z"
+    name: backend-hpa
+    namespace: sfo
+    resourceVersion: "665766"
+    uid: ef57b858-eb6f-4211-a6b1-afa60435f2f4
+  spec:
+    behavior:
+      scaleDown:
+        policies:
+        - periodSeconds: 10
+          type: Percent
+          value: 100
+        selectPolicy: Max
+        stabilizationWindowSeconds: 5
+      scaleUp:
+        policies:
+        - periodSeconds: 5
+          type: Percent
+          value: 100
+        selectPolicy: Max
+        stabilizationWindowSeconds: 0
+    maxReplicas: 10
+    metrics:
+    - resource:
+        name: cpu
+        target:
+          averageUtilization: 50
+          type: Utilization
+      type: Resource
+    minReplicas: 3
+    scaleTargetRef:
+      apiVersion: apps/v1
+      kind: Deployment
+      name: backend
+  status:
+    conditions:
+    - lastTransitionTime: "2026-01-05T07:51:27Z"
+      message: recommended size matches current size
+      reason: ReadyForNewScale
+      status: "True"
+      type: AbleToScale
+    - lastTransitionTime: "2026-01-08T00:49:02Z"
+      message: the HPA was able to successfully calculate a replica count from cpu
+        resource utilization (percentage of request)
+      reason: ValidMetricFound
+      status: "True"
+      type: ScalingActive
+    - lastTransitionTime: "2026-01-08T03:12:12Z"
+      message: the desired replica count is less than the minimum replica count
+      reason: TooFewReplicas
+      status: "True"
+      type: ScalingLimited
+    currentMetrics:
+    - resource:
+        current:
+          averageUtilization: 2
+          averageValue: 2m
+        name: cpu
+      type: Resource
+    currentReplicas: 3
+    desiredReplicas: 3
+    lastScaleTime: "2026-01-08T03:12:12Z"
+kind: List
+metadata:
+  resourceVersion: ""
